@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# quiet <what> <command...>   Runs a command whose output nobody may see, because the log of this page is public and the code is not.
+# It says when it starts, every half minute how far it is, and at the end how long it took. From the output it takes only numbers.
+# The words are written here. So a line of code, a file name or an error can never get through.
+what=$1; shift; log="$RUNNER_TEMP/log.txt"; touch "$log"; from=$(wc -c < "$log"); began=$SECONDS
+took() { local s=$((SECONDS - began)); if [ "$s" -lt 60 ]; then echo "$s s"; else echo "$((s / 60)) min $((s % 60)) s"; fi; }
+new() { tail -c "+$((from + 1))" "$log" | tr '\r' '\n' | sed 's/\x1b\[[0-9;]*[A-Za-z]//g'; }
+# "[412/945]" from the browser tests, "#12 [app 3/9]" from Docker: only the two numbers.
+far() { new | grep -aoE '^(\[[0-9]+/[0-9]+\]|#[0-9]+ \[[^]]*[0-9]+/[0-9]+\])' | tail -n 1 | grep -oE '[0-9]+/[0-9]+' | tail -n 1 | sed 's|/| of |' || true; }
+# "311 passed", "2 skipped": a number and one of these words, from the lines at the end of the tests.
+sum() { new | grep -aE '^ *(Tests +)?[0-9]+ (passed|failed|skipped|flaky|did not run)( |$|\()' | grep -oE '[0-9]+ (passed|failed|skipped|flaky|did not run)' | paste -sd, - | sed 's/,/, /g' || true; }
+note() { if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then [ -s "$GITHUB_STEP_SUMMARY" ] || printf '| Step | Result | Time | |\n|---|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"; echo "| $what | $1 | $(took) | $2 |" >> "$GITHUB_STEP_SUMMARY"; fi; }
+
+echo "$(date -u +%H:%M:%S) $what: started"
+"$@" >> "$log" 2>&1 & pid=$!
+( while sleep "${QUIET_EVERY:-30}" > /dev/null 2>&1; do n=$(far); echo "$(date -u +%H:%M:%S) $what: still working, $(took)${n:+, $n}"; done ) & beat=$!
+trap 'kill "$pid" "$beat" 2> /dev/null' TERM INT
+code=0; wait "$pid" || code=$?; kill "$beat" 2> /dev/null; wait "$beat" 2> /dev/null
+n=$(sum)
+if [ "$code" = 0 ]; then echo "$(date -u +%H:%M:%S) $what: done in $(took)${n:+ ($n)}"; note done "$n"
+else echo "::error::$what: failed after $(took)${n:+ ($n)}. Start Tests in schoolOS-core to see why."; note "**failed**" "$n"; exit 1; fi
