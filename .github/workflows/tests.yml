@@ -1,0 +1,39 @@
+# Runs the browser tests of schoolOS-core without releasing anything. Nothing is built for schools and nothing is published.
+# This page and its logs are public: nothing here may print code. A failed test is named only by a code; "pnpm failed" in schoolOS-core knows its name.
+name: Tests
+run-name: Browser tests
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: "A branch or a tag", required: true, default: main, type: string }
+      browser: { description: "Browser", required: true, default: chromium, type: choice, options: [chromium, webkit] }
+      only: { description: "Only these test files, such as: menu site", required: false, type: string }
+      copies: { description: "How many times, side by side", required: true, default: "1", type: choice, options: ["1", "2", "3"] }
+permissions: { contents: read }
+concurrency: { group: tests, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+jobs:
+  browser:
+    name: Browser tests (${{ matrix.copy }})
+    # Only the owner, and only after an approval: the environment "build" holds the key and asks first.
+    if: github.actor == 'orgos-admin' && github.ref == 'refs/heads/main'
+    environment: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { copy: "${{ fromJSON(inputs.copies == '3' && '[1,2,3]' || inputs.copies == '2' && '[1,2]' || '[1]') }}" } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/get
+        with: { key: "${{ secrets.READ_CODE }}", repo: schoolOS-core, ref: "${{ inputs.ref }}", to: code }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - name: Libraries
+        run: |
+          quiet pnpm npm install -g pnpm@10.33.0
+          cd code; quiet libraries pnpm install --frozen-lockfile; quiet fonts pnpm --filter @schoolos/school prepare-fonts
+      - name: Browser tests
+        env: { BROWSER: "${{ inputs.browser }}", ONLY: "${{ inputs.only }}" }
+        run: |
+          cd code; quiet browser pnpm exec playwright install --with-deps "$BROWSER"; quiet build pnpm build
+          extra=(); if [ "$BROWSER" = chromium ] && [ -z "$ONLY" ]; then extra=(--project=setup); fi; read -ra files <<< "$ONLY"
+          quiet "browser tests" pnpm exec playwright test "${files[@]}" "${extra[@]}" "--project=$BROWSER*"
