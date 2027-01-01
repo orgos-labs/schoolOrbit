@@ -9,8 +9,8 @@ new() { tail -c "+$((from + 1))" "$log" | tr '\r' '\n' | sed 's/\x1b\[[0-9;]*[A-
 far() { new | grep -aoE '^(\[[0-9]+/[0-9]+\]|#[0-9]+ \[[^]]*[0-9]+/[0-9]+\])' | tail -n 1 | grep -oE '[0-9]+/[0-9]+' | tail -n 1 | sed 's|/| of |' || true; }
 # "311 passed", "2 skipped": a number and one of these words, from the lines at the end of the tests.
 sum() { new | grep -aE '^ *(Tests +)?[0-9]+ (passed|failed|skipped|flaky|did not run)( |$|\()' | grep -oE '[0-9]+ (passed|failed|skipped|flaky|did not run)' | paste -sd, - | sed 's/,/, /g' || true; }
-# "failed test 0123456789ab line 51 after 15 s": a code that says nothing here. "pnpm failed" in schoolOS-core knows the name.
-which() { new | grep -aoE '^failed test [0-9a-f]{12} line [0-9]+ after [0-9]+ s$' | head -n 9 | sed 's/^/::error::/' || true; }
+# All failed tests on one line, as code:line:seconds. The code says nothing here. "pnpm failed" in schoolOS-core knows the name.
+which() { new | grep -aoE '^failed test [0-9a-f]{12} line [0-9]+ after [0-9]+ s$' | sed -E 's/^failed test ([0-9a-f]+) line ([0-9]+) after ([0-9]+) s$/\1:\2:\3/' | paste -sd' ' - | sed 's/^/::error::failed tests /' || true; }
 note() { if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then [ -s "$GITHUB_STEP_SUMMARY" ] || printf '| Step | Result | Time | |\n|---|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"; echo "| $what | $1 | $(took) | $2 |" >> "$GITHUB_STEP_SUMMARY"; fi; }
 
 echo "$(date -u +%H:%M:%S) $what: started"
