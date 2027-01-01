@@ -3,7 +3,11 @@
 # This page and its logs are public: nothing here may print code, and nothing with code in it may go into a cache or an artifact.
 name: Release
 run-name: School Orbit ${{ inputs.version }}
-on: { workflow_dispatch: { inputs: { version: { description: "Version, such as 1.2.0", required: true, type: string } } } }
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: "Version, such as 1.2.0", required: true, type: string }
+      tests: { description: "Run every test before the draft is made", type: boolean, default: true }
 permissions: { contents: read }
 concurrency: { group: release, cancel-in-progress: false }
 defaults: { run: { shell: bash } }
@@ -12,7 +16,7 @@ jobs:
   test:
     name: Test (${{ matrix.part }})
     # Only the owner, and only after an approval: the environment "build" holds the key and asks first.
-    if: github.actor == 'orgos-admin' && github.ref == 'refs/heads/main'
+    if: github.actor == 'orgos-admin' && github.ref == 'refs/heads/main' && inputs.tests
     environment: build
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -106,6 +110,8 @@ jobs:
 
   draft:
     needs: [test, build]
+    # Without tests only when the owner turned them off for this version. A failed test always stops the draft.
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.test.result == 'success' || (!inputs.tests && needs.test.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: { contents: write, packages: write, id-token: write, attestations: write }
